@@ -25,6 +25,7 @@ const gameGridProps = vi.hoisted(() => ({ current: undefined as {
   onCorrectVerification?: () => void
   onEntranceAnimationComplete?: () => void
   onRestart?: () => void
+  restartNewBoardOnlyWhenUnstarted?: boolean
   onSelected?: () => void
   pieces: readonly PlacedTetromino[]
   paused?: boolean
@@ -432,6 +433,7 @@ it('regenerates an unfinished configuration-based Career board on restart', asyn
   render(<MemoryRouter initialEntries={['/play?career=level-1']}><Play /></MemoryRouter>)
   await waitFor(() => expect(gameGridProps.current?.gameDefinition?.seed).toBe('career:level-1'))
 
+  expect(gameGridProps.current?.restartNewBoardOnlyWhenUnstarted).toBe(true)
   act(() => gameGridProps.current?.onRestart?.())
 
   await waitFor(() => expect(gameGridProps.current?.pieces[0]?.id).toBe(2))
@@ -467,6 +469,7 @@ it('reuses a completed configuration-based Career board instead of regenerating 
 
   await waitFor(() => expect(gameGridProps.current?.gameDefinition?.seed).toBe('career:level-1'))
   expect(gameGridProps.current?.onRestart).toBeUndefined()
+  expect(gameGridProps.current?.restartNewBoardOnlyWhenUnstarted).toBe(false)
   expect(generateTetrominoPlacementsV2).not.toHaveBeenCalled()
 })
 

@@ -6,7 +6,11 @@ import cascadeGraphic from '@/assets/cascade-graphic.svg'
 import { TetrominoBackground } from '@/features/main-menu/TetrominoBackground'
 import { PlayerCountController } from './PlayerCountController'
 
-/** Placeholder menu for the collection of smaller games. */
+const miniGames = [
+  { id: 'cascade', players: [1], to: '/cascade', label: 'mainMenu.cascade', artwork: <img alt="" aria-hidden="true" className="size-16 -rotate-12 scale-170 object-contain" src={cascadeGraphic} /> },
+  { id: 'infinite', players: [1], to: '/infinite', label: 'classic.infinite', artwork: <InfinityIcon aria-hidden="true" className="size-16 -rotate-12 scale-125 stroke-[3]" /> },
+]
+
 export function MiniGames() {
   const { t } = useTranslation()
   const [playerCount, setPlayerCount] = useState(1)
@@ -23,26 +27,19 @@ export function MiniGames() {
        </header>
        <section className="relative z-10 mx-auto flex w-full max-w-[550px] flex-col gap-3 px-1">
         <PlayerCountController onPlayerCountChange={setPlayerCount} playerCount={playerCount} />
-        <AppNavigationButton
-          className="w-full gap-10 text-[25px] font-black text-[var(--canvas-foreground)] uppercase"
-          yPadding={40}
-          radius={20}
-          borderWidth={4}
-          to={"/cascade"}
-        >
-          <span>{t('mainMenu.cascade')}</span>
-          <img alt="" aria-hidden="true" className="size-16 -rotate-12 scale-170 object-contain" src={cascadeGraphic} />
-        </AppNavigationButton>
-        <AppNavigationButton
-          className="w-full gap-10 text-[25px] font-black text-[var(--canvas-foreground)] uppercase"
-          yPadding={40}
-          radius={20}
-          borderWidth={4}
-          to="/infinite"
-        >
-          <span>{t('classic.infinite')}</span>
-          <InfinityIcon aria-hidden="true" className="size-16 -rotate-12 scale-125 stroke-[3]" />
-        </AppNavigationButton>
+        {miniGames.filter((game) => game.players.includes(playerCount)).map((game) => (
+          <AppNavigationButton
+            key={game.id}
+            className="w-full gap-10 text-[25px] font-black text-[var(--canvas-foreground)] uppercase"
+            yPadding={40}
+            radius={20}
+            borderWidth={4}
+            to={game.to}
+          >
+            <span>{t(game.label)}</span>
+            {game.artwork}
+          </AppNavigationButton>
+        ))}
       </section>
     </main>
   )

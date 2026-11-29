@@ -496,6 +496,7 @@ function GameSession(props: GameSessionProps) {
             onNextGame={nextGame}
             onPauseOpenChange={setPauseOpen}
             onRestart={generatedCareerBoard && !careerBoardCompleted ? regenerateCareerBoard : undefined}
+            restartNewBoardOnlyWhenUnstarted={generatedCareerBoard && !careerBoardCompleted}
             onRestartDialogOpenChange={handleRestartDialogOpenChange}
             onRestartRequested={suspendTutorialForRestart}
             onRestarted={handleTutorialRestarted}

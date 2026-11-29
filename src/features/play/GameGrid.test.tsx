@@ -21,9 +21,10 @@ vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, valu
   return key
 } }) }))
 vi.mock('./ClassicPauseDialog', () => ({
-  ClassicPauseDialog: ({ onQuitWithoutSaving, onSaveAndQuit, open }: { onQuitWithoutSaving: () => void; onSaveAndQuit: () => void; open: boolean }) => open ? <>
+  ClassicPauseDialog: ({ onQuitWithoutSaving, onRestart, onSaveAndQuit, open }: { onQuitWithoutSaving: () => void; onRestart: () => void; onSaveAndQuit: () => void; open: boolean }) => open ? <>
     <button onClick={onSaveAndQuit}>Save and quit</button>
     <button onClick={onQuitWithoutSaving}>Quit without saving</button>
+    <button onClick={onRestart}>Restart from pause</button>
   </> : null,
 }))
 vi.mock('./CorrectGameDialog', () => ({ CorrectGameDialog: ({ onOpenChange, open, screenshot }: { onOpenChange: (open: boolean) => void; open: boolean; screenshot: string | null }) => open ? <output data-testid="completion-dialog" data-screenshot={screenshot}>Open<button onClick={() => onOpenChange(false)}>Cancel completion</button></output> : null }))
@@ -517,6 +518,99 @@ describe('Classic locking modes', () => {
     expect(board().locked).toEqual([])
     expect(board().selected).toEqual([])
     expect(props.onPauseOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it('resets a started generated board, then regenerates when restarted again without progress', async () => {
+    const onRestart = vi.fn()
+    const { props } = setup('auto', { onRestart, onUnlockCountChange: vi.fn(), restartNewBoardOnlyWhenUnstarted: true })
+    await waitFor(() => expect(canvasMock.props?.interactive).toBe(true))
+    tap(...firstSquare)
+    tap(secondSquare[0])
+    act(() => canvasMock.props!.onLongPress?.(secondSquare[1]))
+    expect(board()).toMatchObject({ selected: [secondSquare[0]], markers: [secondSquare[1]] })
+    expect(board().locked).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'common.restart' }))
+    confirmRestart()
+    expect(onRestart).not.toHaveBeenCalled()
+    expect(board()).toMatchObject({ locked: [], selected: [], markers: [] })
+    expect(props.onMoveCountChange).toHaveBeenLastCalledWith(0)
+    expect(props.onUnlockCountChange).toHaveBeenLastCalledWith(0)
+    fireEvent.click(screen.getByRole('button', { name: 'common.restart' }))
+    confirmRestart()
+    await waitFor(() => expect(onRestart).toHaveBeenCalledOnce())
+  })
+
+  it.each([
+    { label: 'selection', selectedCellKeys: ['0,0'] },
+    { label: 'note', markers: [{ cellKey: '0,0', color: 'black' as const }] },
+    { label: 'locked group', lockedCellGroups: [{ cellKeys: firstSquare, id: 'saved', color: '#55c7df' }] },
+    { label: 'recorded lock', moveCount: 1 },
+    { label: 'recorded unlock', unlockCount: 1 },
+  ])('preserves a generated puzzle with saved $label progress', async ({ label: _label, ...progress }) => {
+    const onRestart = vi.fn()
+    vi.mocked(loadGameSelection).mockResolvedValue({ ...emptySave(), ...progress, savedAt: 1 })
+    setup('auto', { onRestart, restartNewBoardOnlyWhenUnstarted: true, persistSelection: true })
+    await waitFor(() => expect(canvasMock.props?.interactive).toBe(true))
+    fireEvent.click(screen.getByRole('button', { name: 'common.restart' }))
+    confirmRestart()
+    expect(onRestart).not.toHaveBeenCalled()
+    await waitFor(() => expect(saveGameSelection).toHaveBeenLastCalledWith('c003', 'locking-test', expect.objectContaining({ selectedCellKeys: [], lockedCellGroups: [], markers: [], moveCount: 0, unlockCount: 0 })))
+  })
+
+  it('regenerates from the pause menu when only elapsed time was saved', async () => {
+    const onRestart = vi.fn()
+    vi.mocked(loadGameSelection).mockResolvedValue({ ...emptySave(), elapsedSeconds: 120, savedAt: 1 })
+    setup('auto', { onRestart, restartNewBoardOnlyWhenUnstarted: true, persistSelection: true, paused: true })
+    await waitFor(() => expect(loadGameSelection).toHaveBeenCalled())
+    await waitFor(() => expect(canvasMock.props?.onLongPress).toBeDefined())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'common.restart' }).hasAttribute('disabled')).toBe(false))
+    fireEvent.click(screen.getByRole('button', { name: 'Restart from pause' }))
+    confirmRestart()
+    await waitFor(() => expect(onRestart).toHaveBeenCalledOnce())
+  })
+
+  it('waits for queued saves before replacing a generated board', async () => {
+    let finishSave!: () => void
+    const pendingSave = new Promise<void>((resolve) => { finishSave = resolve })
+    vi.mocked(saveGameSelection).mockReturnValueOnce(pendingSave)
+    const onRestart = vi.fn()
+    setup('auto', { onRestart, restartNewBoardOnlyWhenUnstarted: true, persistSelection: true })
+    await waitFor(() => expect(canvasMock.props?.interactive).toBe(true))
+    await waitFor(() => expect(saveGameSelection).toHaveBeenCalled())
+    tap(firstSquare[0])
+    fireEvent.click(screen.getByRole('button', { name: 'common.restart' }))
+    confirmRestart()
+    fireEvent.click(screen.getByRole('button', { name: 'common.restart' }))
+    confirmRestart()
+    expect(onRestart).not.toHaveBeenCalled()
+    expect(canvasMock.props?.interactive).toBe(false)
+    tap(firstSquare[1])
+    expect(board().selected).toEqual([])
+    await act(async () => { finishSave(); await pendingSave })
+    await waitFor(() => expect(onRestart).toHaveBeenCalledOnce())
+    expect(saveGameSelection).toHaveBeenLastCalledWith('c003', 'locking-test', expect.objectContaining({ selectedCellKeys: [] }))
+  })
+
+  it('restarts the same generated board from the pause menu after selecting a cell', async () => {
+    const onRestart = vi.fn()
+    const view = setup('auto', { onRestart, restartNewBoardOnlyWhenUnstarted: true })
+    await waitFor(() => expect(canvasMock.props?.interactive).toBe(true))
+    tap(firstSquare[0])
+    view.rerender({ paused: true })
+    fireEvent.click(screen.getByRole('button', { name: 'Restart from pause' }))
+    confirmRestart()
+    expect(onRestart).not.toHaveBeenCalled()
+    expect(board().selected).toEqual([])
+  })
+
+  it('retains the existing restart callback behavior for other modes', async () => {
+    const onRestart = vi.fn()
+    setup('auto', { onRestart })
+    await waitFor(() => expect(canvasMock.props?.interactive).toBe(true))
+    tap(firstSquare[0])
+    fireEvent.click(screen.getByRole('button', { name: 'common.restart' }))
+    confirmRestart()
+    expect(onRestart).toHaveBeenCalledOnce()
   })
 
   it('locks once on the fourth selection and counts one move, including in Strict Mode', () => {

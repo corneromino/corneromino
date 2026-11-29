@@ -97,6 +97,8 @@ interface GameGridProps {
   pieces: readonly PlacedTetromino[]
   scrolling?: ScrollingGridViewport
   onRestart?: () => void
+  /** A generated Career board is replaced only when the current attempt has no progress. */
+  restartNewBoardOnlyWhenUnstarted?: boolean
   pauseDialog?: ReactNode
   /** Stable IDs for named Career tutorial control targets. */
   tutorialControlIds?: Partial<Record<CareerTutorialControlArea, string>>
@@ -155,6 +157,7 @@ export function GameGrid(props: GameGridProps) {
   const [validationResult, setValidationResult] = useState<ValidationResult | null>(null)
   const [selectionLoaded, setSelectionLoaded] = useState(false)
   const [isExiting, setIsExiting] = useState(false)
+  const [regenerationPending, setRegenerationPending] = useState(false)
   const [gameGridScreenshot, setGameGridScreenshot] = useState<Blob | null>(null)
   const [elapsedSeconds, setElapsedSeconds] = useState(0)
   const [isCompleted, setIsCompleted] = useState(false)
@@ -171,6 +174,8 @@ export function GameGrid(props: GameGridProps) {
   const gameBoardRef = useRef<HTMLElement>(null)
   const gameCanvasRef = useRef<GameGridCanvasHandle>(null)
   const persistenceQueueRef = useRef<Promise<void>>(Promise.resolve())
+  const regenerationPendingRef = useRef(false)
+  const mountedRef = useRef(false)
   const savedSelectionRef = useRef<GameSelectionState | null>(null)
   const lockWasAvailableRef = useRef(false)
   const verifyWasAvailableRef = useRef(false)
@@ -178,10 +183,14 @@ export function GameGrid(props: GameGridProps) {
   const verificationIdRef = useRef(0)
   const handleGridNavigation = useCallback(() => { lastLockedTapRef.current = null }, [])
   const handleCanvasReady = useCallback(() => setIsCanvasReady(true), [])
+  useEffect(() => {
+    mountedRef.current = true
+    return () => { mountedRef.current = false }
+  }, [])
   const autoLock = props.config.lockingMode === 'auto'
   const autoFinalVerification = props.config.finalVerificationMode === 'auto'
   const isEntranceRevealed = props.entranceAnimation !== true || (hasEntranceDelayElapsed && selectionLoaded && isCanvasReady)
-  const isGameplayPaused = props.paused || props.suspended === true || !isEntranceRevealed
+  const isGameplayPaused = props.paused || props.suspended === true || regenerationPending || !isEntranceRevealed
   useEffect(() => {
     const ref = props.boardHitTestRef
     if (!ref) return
@@ -334,8 +343,18 @@ export function GameGrid(props: GameGridProps) {
 
   function restartGame() {
     cancelVerification()
-    if (props.onRestart) {
-      props.onRestart()
+    const hasAttemptProgress = selectedCellKeys.size > 0 || lockedCellGroups.length > 0 || markers.size > 0 || moveCount > 0 || unlockCount > 0
+    if (props.onRestart && (!props.restartNewBoardOnlyWhenUnstarted || !hasAttemptProgress)) {
+      if (props.restartNewBoardOnlyWhenUnstarted) {
+        const regenerate = props.onRestart
+        regenerationPendingRef.current = true
+        setRegenerationPending(true)
+        void persistenceQueueRef.current.catch(() => undefined).then(() => {
+          if (mountedRef.current) regenerate()
+        })
+      } else {
+        props.onRestart()
+      }
     } else {
       resetGame()
     }
@@ -344,6 +363,7 @@ export function GameGrid(props: GameGridProps) {
   }
 
   function requestRestart() {
+    if (!selectionLoaded || isExiting || regenerationPendingRef.current) return
     props.onRestartRequested?.()
     setRestartConfirmationOpen(true)
   }
@@ -860,7 +880,7 @@ export function GameGrid(props: GameGridProps) {
         <Button
           aria-label={t('common.restart')}
           className="text-[var(--canvas-foreground)]"
-          disabled={!selectionLoaded || isExiting}
+          disabled={!selectionLoaded || isExiting || regenerationPending}
           id={props.tutorialControlIds?.reset}
           onClick={requestRestart}
           size="icon-lg"
