@@ -11,7 +11,7 @@ function DropdownMenuTrigger(props: React.ComponentProps<typeof DropdownMenuPrim
   return <DropdownMenuPrimitive.Trigger {...props} className={cn('dropdown-menu-trigger', props.className)} />
 }
 
-function DropdownMenuContent({ className, style, ...props }: React.ComponentProps<typeof DropdownMenuPrimitive.Content>) {
+function DropdownMenuContent({ children, className, style, ...props }: React.ComponentProps<typeof DropdownMenuPrimitive.Content>) {
   return (
     <DropdownMenuPrimitive.Portal>
       <DepthSurface
@@ -21,9 +21,11 @@ function DropdownMenuContent({ className, style, ...props }: React.ComponentProp
         shadowColor="#b95c2e"
         sideOffset={8}
         {...props}
-        className={cn('dropdown-menu-content !block', className)}
+        className={cn('dropdown-menu-content', className)}
         style={{ paddingBottom: 'calc(5px + var(--depth-size))', ...style }}
-      />
+      >
+        <div className="dropdown-menu-items">{children}</div>
+      </DepthSurface>
     </DropdownMenuPrimitive.Portal>
   )
 }

@@ -79,13 +79,17 @@ function depthStyle({
   }
 }
 
-const depthSurfaceClass = 'relative inline-flex items-center justify-center overflow-hidden pb-[var(--depth-size)] bg-[var(--depth-color)] rounded-[var(--depth-radius)] [corner-shape:superellipse(1.5)] shadow-[inset_0_calc(var(--depth-size)_*_-1)_0_var(--depth-shadow-color),0_0_0_var(--depth-outline-width)_var(--depth-outline-color)] after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-[var(--depth-size)] after:bg-[var(--depth-shadow-color)] after:origin-bottom'
+// The element is the full-height back layer; its isolated pseudo-element is the
+// shorter face. Its radius follows the inside of the border, so the two
+// squircles meet at the top without exposing the back layer. Negative z-index
+// keeps arbitrary children above the face without an extra content wrapper.
+const depthSurfaceClass = 'relative isolate inline-flex items-center justify-center overflow-hidden pb-[var(--depth-size)] bg-[var(--depth-shadow-color)] rounded-[var(--depth-radius)] [corner-shape:superellipse(1.5)] shadow-[0_0_0_var(--depth-outline-width)_var(--depth-outline-color)] before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:bottom-[var(--depth-size)] before:-z-10 before:rounded-[max(0px,calc(var(--depth-radius)-var(--depth-border-width)))] before:[corner-shape:superellipse(1.5)] before:bg-[var(--depth-color)] before:content-[""]'
 
 export interface DepthSurfaceProps extends ComponentPropsWithoutRef<'div'>, DepthAppearanceProps {
   as?: ElementType
 }
 
-/** A non-interactive surface with the app's outlined, inset-depth treatment. */
+/** A non-interactive surface with an outlined, layered depth treatment. */
 export const DepthSurface = forwardRef<HTMLElement, DepthSurfaceProps>(function DepthSurface(
   { as: Component = 'div', activeColor, borderColor, borderWidth, className, color, depth, hoverColor, outlineColor, outlineWidth, radius, shadeColor, shadeStrength, shadowColor, style, yPadding, ...props },
   ref,
@@ -102,7 +106,7 @@ export const DepthSurface = forwardRef<HTMLElement, DepthSurfaceProps>(function 
 
 export interface DepthButtonProps extends ComponentPropsWithoutRef<'button'>, DepthAppearanceProps {}
 
-/** A native button with the app's outlined, inset-depth treatment and press motion. */
+/** A native button with the app's outlined, layered depth treatment and press motion. */
 export const DepthButton = forwardRef<HTMLButtonElement, DepthButtonProps>(function DepthButton(
   { activeColor, borderColor = '#713324', borderWidth, children, className, color = 'var(--paper)', depth, hoverColor, outlineColor, outlineWidth, radius, shadeColor, shadeStrength, shadowColor, style, type = 'button', yPadding, ...props },
   ref,
@@ -110,7 +114,7 @@ export const DepthButton = forwardRef<HTMLButtonElement, DepthButtonProps>(funct
   return (
     <button
       {...props}
-      className={cn(depthSurfaceClass, 'shrink-0 gap-2 text-[15px] font-medium whitespace-nowrap outline-none cursor-pointer touch-manipulation select-none [-webkit-tap-highlight-color:transparent] transition-[box-shadow,background-color] duration-[80ms] focus-visible:outline-2 focus-visible:outline-[var(--outline-color)] focus-visible:outline-offset-2 after:transition-transform after:duration-[80ms] hover:bg-[var(--depth-hover-color)] active:bg-[var(--depth-active-color)] active:shadow-[inset_0_-1px_0_var(--depth-shadow-color),0_0_0_var(--depth-outline-width)_var(--depth-outline-color)] active:[&>.depth-button-content]:translate-y-[calc(var(--depth-size)_/_2)] active:after:scale-y-[0.166667] disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*="size-"])]:size-4', className)}
+      className={cn(depthSurfaceClass, 'shrink-0 gap-2 text-[15px] font-medium whitespace-nowrap outline-none cursor-pointer touch-manipulation select-none [-webkit-tap-highlight-color:transparent] focus-visible:outline-2 focus-visible:outline-[var(--outline-color)] focus-visible:outline-offset-2 before:transition-[bottom,background-color] before:duration-[80ms] hover:before:bg-[var(--depth-hover-color)] active:before:bg-[var(--depth-active-color)] active:before:bottom-[min(1px,var(--depth-size))] active:[&>.depth-button-content]:translate-y-[calc((var(--depth-size)_-_min(1px,var(--depth-size)))_/_2)] disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*="size-"])]:size-4', className)}
       ref={ref}
       style={depthStyle({ activeColor, borderColor, borderWidth, color, depth, hoverColor, outlineColor, outlineWidth, radius, shadeColor, shadeStrength, shadowColor, style, yPadding })}
       type={type}
