@@ -240,6 +240,32 @@
   .vs-player-turn-dot { animation: none; }
 }
 
+.depth-surface {
+  --depth-visible-band: var(--depth-size);
+}
+
+.depth-surface::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  z-index: 2147483647;
+  inset: 0 0 var(--depth-visible-band);
+  border-radius: max(0px, calc(var(--depth-radius) - var(--depth-border-width)));
+  corner-shape: superellipse(1.5);
+  outline: 100vmax solid var(--depth-shadow-color);
+  /* Floating dialog content may overflow, but the mask must not cover the
+     surface's border or extend beyond its rounded bottom corners. */
+  clip-path: inset(0 0 calc(-1 * var(--depth-size)) 0 round max(0px, calc(var(--depth-radius) - var(--depth-border-width))));
+}
+
+.depth-button::after {
+  transition: bottom 80ms;
+}
+
+.depth-button:active:not(:disabled) {
+  --depth-visible-band: min(1px, var(--depth-size));
+}
+
 .dropdown-menu-content {
   z-index: 60;
   box-sizing: border-box;

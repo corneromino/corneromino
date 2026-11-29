@@ -60,15 +60,25 @@ it('uses a shared rounded face over the back layer without an inset depth shadow
   </>)
 
   for (const element of [screen.getByLabelText('surface'), screen.getByLabelText('button')]) {
+    expect(element.classList.contains('depth-surface')).toBe(true)
     expect(element.className).toContain('bg-[var(--depth-shadow-color)]')
-    expect(element.className).toContain('before:bottom-[var(--depth-size)]')
+    expect(element.className).toContain('before:bottom-[var(--depth-visible-band)]')
     expect(element.className).toContain('before:rounded-[max(0px,calc(var(--depth-radius)-var(--depth-border-width)))]')
     expect(element.className).toContain('before:[corner-shape:superellipse(1.5)]')
     expect(element.className).not.toContain('shadow-[inset')
   }
   expect(screen.getByLabelText('surface').style.getPropertyValue('--depth-radius')).toBe('20px')
   expect(screen.getByLabelText('button').style.getPropertyValue('--depth-size')).toBe('0px')
-  expect(screen.getByLabelText('button').className).toContain('active:before:bottom-[min(1px,var(--depth-size))]')
+  expect(screen.getByLabelText('button').classList.contains('depth-button')).toBe(true)
+})
+
+it('keeps surface children unwrapped and button children accessible', () => {
+  render(<>
+    <DepthSurface aria-label="surface"><span>Surface content</span></DepthSurface>
+    <DepthButton>Button content</DepthButton>
+  </>)
+  expect(screen.getByText('Surface content').parentElement).toBe(screen.getByLabelText('surface'))
+  expect(screen.getByRole('button', { name: 'Button content' })).toBeTruthy()
 })
 
 it('preserves button semantics, refs, and disabled behavior', () => {

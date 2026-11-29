@@ -17,8 +17,24 @@ it('keeps the layered face and floating content visible in a dialog', () => {
 
   const dialog = screen.getByRole('dialog', { name: 'Result' })
   expect(dialog.className).toContain('!overflow-visible')
-  expect(dialog.className).toContain('before:bottom-[var(--depth-size)]')
+  expect(dialog.className).toContain('before:bottom-[var(--depth-visible-band)]')
   expect(dialog.className).not.toContain('after:!hidden')
   expect(screen.getByText('Floating content').parentElement).toBe(dialog)
   expect(screen.getByText('Completed').closest('.dialog-content-surface')).toBeTruthy()
+})
+
+it('uses the same depth treatment for a dialog without floating content', () => {
+  render(
+    <Dialog open>
+      <DialogContent>
+        <DialogTitle>Confirmation</DialogTitle>
+        <DialogDescription>Continue?</DialogDescription>
+      </DialogContent>
+    </Dialog>,
+  )
+
+  const dialog = screen.getByRole('dialog', { name: 'Confirmation' })
+  expect(dialog.classList.contains('depth-surface')).toBe(true)
+  expect(dialog.className).not.toContain('!overflow-visible')
+  expect(dialog.style.getPropertyValue('--depth-size')).toBe('8px')
 })
