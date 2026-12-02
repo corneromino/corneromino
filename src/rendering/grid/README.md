@@ -7,7 +7,7 @@ Classic (including Career, Create and Infinite), local VS, Cascade and Sandbox u
 - `GridSurface.ts`: repeated empty-cell texture, drawing layers, texture ownership and frame/cleanup hooks.
 - `gridGeometry.ts`: finite/infinite bounds, contain/stretch/manual sizing, cell-to-screen and screen-to-cell conversion.
 - `drawCellBody.ts`: draws the cell face, border and optional outline.
-- `cornerRenderer.ts`: draws corner clues independently of cell bodies and supplies the square renderer. `drawDigitCorner.ts` provides the current default, a centered digit. `CornerRendererContext` (in `useCornerRenderer.ts`) can override it for any subtree of boards.
+- `cornerRenderer.ts`: draws corner clues independently of cell bodies and supplies the default square renderer. `drawDigitCorner.ts` provides a centered digit alternative. `CornerRendererContext` (in `useCornerRenderer.ts`) can override it for any subtree of boards.
 - `gridInput.ts`: canvas input registration, tap/swipe recognition, repeated horizontal steps and cancellation. Modes connect actions through callbacks.
 
 ## Configuration and coordinates

@@ -76,7 +76,16 @@ export default {
         }
     },
     "settings": {
-        "resetCareerProgress": "Reset level progress",
+        "appearance": "Appearance",
+        "progression": "Progression",
+        "cornerAppearance": "Corner appearance",
+        "corner": "Corner",
+        "digit": "Digit",
+        "appearancePreview": "Appearance preview board",
+        "previewLoading": "Generating preview…",
+        "previewError": "Could not generate the preview.",
+        "previewRetry": "Retry",
+        "resetCareerProgress": "Reset level progression",
         "language": "Language",
         "english": "English",
         "french": "Français"

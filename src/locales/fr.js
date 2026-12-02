@@ -71,6 +71,15 @@ export default {
         }
     },
     "settings": {
+        "appearance": "Apparence",
+        "progression": "Progression",
+        "cornerAppearance": "Apparence des coins",
+        "corner": "Coin",
+        "digit": "Chiffre",
+        "appearancePreview": "Aperçu de l’apparence du plateau",
+        "previewLoading": "Génération de l’aperçu…",
+        "previewError": "Impossible de générer l’aperçu.",
+        "previewRetry": "Réessayer",
         "resetCareerProgress": "Réinitialiser la progression",
         "language": "Langue",
         "english": "English",

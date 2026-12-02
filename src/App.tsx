@@ -20,6 +20,7 @@ import { CascadeMenu } from '@/features/cascade/CascadeMenu'
 import { VsLocalGrid } from '@/features/vs/VsLocalGrid'
 import { VsMenu } from '@/features/vs/VsMenu'
 import { Settings } from '@/features/settings/Settings'
+import { CornerAppearanceProvider } from '@/features/settings/CornerAppearanceProvider'
 import { ToastProvider } from '@/components/toast'
 
 const APP_ROUTES = [
@@ -63,7 +64,7 @@ function App() {
 
   return (
     <HashRouter>
-      <ToastProvider><AppRoutes /></ToastProvider>
+      <CornerAppearanceProvider><ToastProvider><AppRoutes /></ToastProvider></CornerAppearanceProvider>
     </HashRouter>
   )
 }
