@@ -19,7 +19,7 @@ import { drawCellBody } from '@/rendering/grid/drawCellBody'
 import { CornerLayer } from '@/rendering/grid/cornerRenderer'
 import { useCornerRenderer } from '@/rendering/grid/useCornerRenderer'
 import { drawGridFrame, getFramedCellSize } from '@/rendering/grid/drawGridFrame'
-import { drawCellBorder, getCellSelectionProgress, getSelectionBorderAlpha, getSelectionBorderSize, mixSelectionColor } from '@/rendering/grid/selectedCellBorder'
+import { drawCellBorder, getCellSelectionProgress, getSelectionBorderAlpha, getSelectionBorderSize } from '@/rendering/grid/selectedCellBorder'
 import { getGridSquircleRadius } from '@/rendering/grid/gridSquircle'
 import { CLASSIC_VERIFICATION_EFFECT, SELECTED_CELL_SCALE, VERIFICATION_FLIP_BATCH_SIZE, VERIFICATION_FLIP_DURATION_MS } from '@/game/gameConfig'
 import { ShockwaveFilter } from 'pixi-filters'
@@ -510,9 +510,9 @@ export const GameGridCanvas = forwardRef<GameGridCanvasHandle, GameGridCanvasPro
               selectionBorder.clear()
               drawCellBorder(selectionBorder, 0, 0, cellWidth, cellHeight, currentBorderSize, radius, SELECTED_CELL_BORDER_COLOR)
             }
-            if (selectionFace) selectionFace.alpha = progress
+            if (selectionFace) selectionFace.alpha = selected ? 1 : 0
             if (selectionBorder) selectionBorder.alpha = getSelectionBorderAlpha(progress)
-            updateCornerColor?.(mixSelectionColor(OUTLINE_COLOR, CELL_COLOR, progress))
+            updateCornerColor?.(selected ? CELL_COLOR : OUTLINE_COLOR)
           }
           if (selected || returningToBoard) {
             selectionFace = new Graphics()

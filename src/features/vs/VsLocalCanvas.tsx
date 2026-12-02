@@ -21,7 +21,7 @@ import { CASCADE_LOCK_EFFECTS } from '@/features/cascade/cascadeEffects'
 import { VS_LOCAL_DEFAULT_BOARD_SIZE } from './vsLocalConfig'
 import { getVsBaseCellColor, isVsCheckerboardCell, VS_CHECKERBOARD_CELL_COLOR } from './vsCheckerboard'
 import { drawVsCellOverlay, VS_CELL_BORDER_SIZE } from './drawVsCellOverlay'
-import { drawCellBorder, getCellSelectionProgress, getSelectionBorderAlpha, getSelectionBorderSize, mixSelectionColor } from '@/rendering/grid/selectedCellBorder'
+import { drawCellBorder, getCellSelectionProgress, getSelectionBorderAlpha, getSelectionBorderSize } from '@/rendering/grid/selectedCellBorder'
 
 const TARGET_DOT_RADIUS_RATIO = 0.15
 const TARGET_DOT_ALPHA = 0.5
@@ -42,7 +42,7 @@ interface VsLocalCanvasProps {
   onAim: (column: number, row: number, corner: VsCorner) => void
 }
 
-function drawPlacement(graphics: Graphics, corners: CornerLayer, surface: GridSurface, column: number, row: number, corner: VsCorner, pending: boolean, lockedBy?: VsPlayerId, markerPosition?: VsCornerPosition | null, scale = 1, selectionProgress?: number) {
+function drawPlacement(graphics: Graphics, corners: CornerLayer, surface: GridSurface, column: number, row: number, corner: VsCorner, pending: boolean, lockedBy?: VsPlayerId, markerPosition?: VsCornerPosition | null, scale = 1, selectionProgress?: number, selected = false) {
   const screenPosition = surface.cellToScreen(column, row)
   const { cellHeight, cellWidth } = surface.metrics
   const width = cellWidth * scale
@@ -53,7 +53,7 @@ function drawPlacement(graphics: Graphics, corners: CornerLayer, surface: GridSu
   const borderSize = getSelectionBorderSize(VS_CELL_BORDER_SIZE * scale, selectionProgress ?? 0, cellSize)
   const borderRadius = getGridSquircleRadius(cellSize)
   drawCellBody(graphics, x, y, width, height, {
-    fillColor: mixSelectionColor(pending ? PENDING_CELL_COLOR : lockedBy === undefined ? getVsBaseCellColor(column, row) : VS_PLAYERS[lockedBy].lockedColor, SELECTED_CELL_BACKGROUND_COLOR, selectionProgress ?? 0),
+    fillColor: selected ? SELECTED_CELL_BACKGROUND_COLOR : pending ? PENDING_CELL_COLOR : lockedBy === undefined ? getVsBaseCellColor(column, row) : VS_PLAYERS[lockedBy].lockedColor,
     borderColor: GAME_COLORS.cellBorder,
     borderSize,
     borderRadius,
@@ -64,7 +64,7 @@ function drawPlacement(graphics: Graphics, corners: CornerLayer, surface: GridSu
   corners.draw({
     column, row, corner: CELL_CORNERS[corner], bounds: { x, y, width, height },
     animatedPosition: markerPosition,
-    color: mixSelectionColor(GAME_COLORS.cornerMarker, GAME_COLORS.cellFill, selectionProgress ?? 0),
+    color: selected ? GAME_COLORS.cellFill : GAME_COLORS.cornerMarker,
     alpha: 1,
     size: width * 0.45,
     paddingX: Math.max(3, cellWidth * 0.12) * scale,
@@ -322,7 +322,7 @@ export function VsLocalCanvas(props: VsLocalCanvasProps) {
           const { cellWidth, cellHeight } = surface.metrics
           pieces.roundRect(x, y, cellWidth, cellHeight, getGridSquircleRadius(cellWidth, cellHeight)).fill(GAME_COLORS.cellBorder)
         }
-        drawPlacement(pieces, placedCorners, surface, placement.column, placement.row, placement.corner, false, placement.lockedBy, undefined, scale, showingSelection ? getCellSelectionProgress(scale, selected) : undefined)
+        drawPlacement(pieces, placedCorners, surface, placement.column, placement.row, placement.corner, false, placement.lockedBy, undefined, scale, showingSelection ? getCellSelectionProgress(scale, selected) : undefined, selected)
       }
       placedCorners.end()
       // Draw joins after all bodies so neighbouring cell borders cannot cover them.
