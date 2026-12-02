@@ -15,7 +15,7 @@ export const drawDigitCorner: CornerRenderer = ({ bounds, corner, color, alpha, 
   let digit = layer.children[0] as Text | undefined
   if (!digit) {
     digit = layer.addChild(new Text({
-      resolution: 20,
+      resolution: 10,
       style: {
         fontFamily: 'Pixform',
         fontWeight: '900',
