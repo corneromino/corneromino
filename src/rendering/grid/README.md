@@ -8,6 +8,7 @@ Classic (including Career, Create and Infinite), local VS, Cascade and Sandbox u
 - `gridGeometry.ts`: finite/infinite bounds, contain/stretch/manual sizing, cell-to-screen and screen-to-cell conversion.
 - `drawCellBody.ts`: draws the cell face, border and optional outline.
 - `cornerRenderer.ts`: draws corner clues independently of cell bodies and supplies the default square renderer. `drawDigitCorner.ts` provides a centered digit alternative. `CornerRendererContext` (in `useCornerRenderer.ts`) can override it for any subtree of boards.
+- Each grid creates its own four Pixform digit textures after the font loads, reuses them in cell sprites, and destroys them when the grid closes. Until the textures are ready, the digit renderer uses text.
 - `gridInput.ts`: canvas input registration, tap/swipe recognition, repeated horizontal steps and cancellation. Modes connect actions through callbacks.
 
 ## Configuration and coordinates

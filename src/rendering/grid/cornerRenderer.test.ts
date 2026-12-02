@@ -1,7 +1,7 @@
-import { Graphics, Text } from 'pixi.js'
+import { Graphics, Sprite, Text, Texture } from 'pixi.js'
 import { describe, expect, it, vi } from 'vitest'
 import { CornerLayer, drawSquareCorner, type CornerClue } from './cornerRenderer'
-import { drawDigitCorner } from './drawDigitCorner'
+import { createDigitSpriteRenderer, drawDigitCorner } from './drawDigitCorner'
 
 const clue: CornerClue = {
   corner: 'top-right', column: 7, row: -4,
@@ -76,6 +76,30 @@ describe('corner rendering', () => {
     expect(label.text).toBe(expected)
     expect([label.x, label.y]).toEqual([120, 230])
     target.destroy({ children: true })
+  })
+
+  it('reuses shared digit textures and a per-cell sprite through redraws', () => {
+    const textures = {
+      'top-right': new Texture({ source: Texture.EMPTY.source }),
+      'bottom-right': new Texture({ source: Texture.EMPTY.source }),
+      'bottom-left': new Texture({ source: Texture.EMPTY.source }),
+      'top-left': new Texture({ source: Texture.EMPTY.source }),
+    }
+    const renderer = createDigitSpriteRenderer(textures)
+    const target = new CornerLayer()
+    target.drawSingle(renderer, clue)
+    const sprite = target.children[1].children[0] as Sprite
+    expect(sprite.texture).toBe(textures['top-right'])
+    expect(sprite.tint).toBe(clue.color)
+    expect(sprite.alpha).toBe(clue.alpha)
+    expect([sprite.anchor.x, sprite.anchor.y, sprite.x, sprite.y]).toEqual([0.5, 0.5, 120, 230])
+    target.drawSingle(renderer, { ...clue, corner: 'bottom-left', color: 0xffffff, alpha: 1, animatedPosition: { x: 0.5, y: 1 } })
+    expect(target.children[1].children[0]).toBe(sprite)
+    expect(sprite.texture).toBe(textures['bottom-left'])
+    expect(sprite.tint).toBe(0xffffff)
+    expect([sprite.x, sprite.y]).toEqual([120, 230])
+    target.destroy({ children: true })
+    for (const texture of Object.values(textures)) texture.destroy()
   })
 
 })
