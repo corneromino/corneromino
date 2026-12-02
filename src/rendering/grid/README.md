@@ -1,12 +1,13 @@
 # Shared game grid
 
-Normal, Cascade and Sandbox use this renderer. Gameplay state and rules are supplied by each mode.
+Classic (including Career, Create and Infinite), local VS, Cascade and Sandbox use this renderer. Gameplay state and rules are supplied by each mode.
 
 ## Modules
 
 - `GridSurface.ts`: repeated empty-cell texture, drawing layers, texture ownership and frame/cleanup hooks.
 - `gridGeometry.ts`: finite/infinite bounds, contain/stretch/manual sizing, cell-to-screen and screen-to-cell conversion.
-- `drawMarkedCell.ts`: shared body and marker drawing; modes supply colors, dimensions, borders and outlines. Marker position and drawing are separate to allow interpolated corner animation.
+- `drawCellBody.ts`: draws the cell face, border and optional outline.
+- `cornerRenderer.ts`: draws corner clues independently of cell bodies and supplies the square renderer. `drawDigitCorner.ts` provides the current default, a centered digit. `CornerRendererContext` (in `useCornerRenderer.ts`) can override it for any subtree of boards.
 - `gridInput.ts`: canvas input registration, tap/swipe recognition, repeated horizontal steps and cancellation. Modes connect actions through callbacks.
 
 ## Configuration and coordinates
@@ -20,6 +21,10 @@ Create a `GridSurface` after the Pixi application has initialized, then attach `
 - Hit testing uses `pointerToCell`; finite-grid callers use `contains` to reject margins.
 
 ## Custom drawings and effects
+
+Provide a `CornerRenderer` as `<CornerRendererContext.Provider value={myRenderer}>` around the board or app. It receives the logical `corner`, grid `column` and `row`, and `bounds` in the Pixi target's coordinates. The renderer owns placement: a centered symbol uses `bounds.x + bounds.width / 2`, `bounds.y + bounds.height / 2` even while an optional `animatedPosition` is moving between corners. For digit clues the mapping is top-right = 1, bottom-right = 2, bottom-left = 3, top-left = 4.
+
+Append paths to `graphics` without clearing it. For Pixi `Text` or `Sprite`, call `getObjectLayer()` and update or add children there. The layer uses the same coordinate system as `graphics`; the board reuses it across redraws and destroys it and its children when the clue is removed or the renderer changes. `color` and `alpha` reflect the current mode, selection and preview. `size` and padding describe the default square; an override can ignore them.
 
 Both layer sets provide `underPieces`, `pieces`, `effects`, and `overlay`, in that order:
 

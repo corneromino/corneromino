@@ -15,11 +15,13 @@ import { InfiniteExitDistortionEffect, type InfiniteExitDistortionConfig } from 
 import { GAME_COLORS, SELECTED_CELL_BACKGROUND_COLOR, SELECTED_CELL_BORDER_COLOR } from '@/rendering/colors'
 import { attachGridInput, type GridCellEvent } from '@/rendering/grid/gridInput'
 import { constrainGridView, createGridNavigation, type GridView } from '@/rendering/grid/gridNavigation'
-import { drawCellBody, drawCornerMarker, getCornerMarkerPosition } from '@/rendering/grid/drawMarkedCell'
+import { drawCellBody } from '@/rendering/grid/drawCellBody'
+import { CornerLayer } from '@/rendering/grid/cornerRenderer'
+import { useCornerRenderer } from '@/rendering/grid/useCornerRenderer'
 import { drawGridFrame, getFramedCellSize } from '@/rendering/grid/drawGridFrame'
 import { drawCellBorder, getCellSelectionProgress, getSelectionBorderAlpha, getSelectionBorderSize, mixSelectionColor } from '@/rendering/grid/selectedCellBorder'
-import { getGridCornerSquircleRadius, getGridSquircleRadius } from '@/rendering/grid/gridSquircle'
-import { CELL_CORNERS, CLASSIC_VERIFICATION_EFFECT, SELECTED_CELL_SCALE, VERIFICATION_FLIP_BATCH_SIZE, VERIFICATION_FLIP_DURATION_MS } from '@/game/gameConfig'
+import { getGridSquircleRadius } from '@/rendering/grid/gridSquircle'
+import { CLASSIC_VERIFICATION_EFFECT, SELECTED_CELL_SCALE, VERIFICATION_FLIP_BATCH_SIZE, VERIFICATION_FLIP_DURATION_MS } from '@/game/gameConfig'
 import { ShockwaveFilter } from 'pixi-filters'
 import { gsap } from 'gsap'
 import type { CellMarkerColor, GameConfig, LockedCellGroup, PlacedTetromino } from '@/game/gameConfig'
@@ -142,6 +144,7 @@ export const GameGridCanvas = forwardRef<GameGridCanvasHandle, GameGridCanvasPro
   const appRef = useRef<Application | null>(null)
   const boardRef = useRef<Container | null>(null)
   const drawRef = useRef<() => void>(() => undefined)
+  const cornerRenderer = useCornerRenderer(drawRef)
   const previousLockedCellKeysRef = useRef<Set<string>>(new Set())
   const previousSelectedKeysRef = useRef<Set<string>>(new Set())
   const propsRef = useRef(props)
@@ -184,6 +187,7 @@ export const GameGridCanvas = forwardRef<GameGridCanvasHandle, GameGridCanvasPro
     let disposed = false
     let reportedReady = false
     let cellShakeLayers = new Map<string, Container>()
+    const cornerLayers = new Map<string, CornerLayer>()
     const selectionContainers = new Map<string, Container>()
     let emptyCellSprites = new Map<Container, Sprite>()
     let noteOutlines: Graphics[] = []
@@ -399,6 +403,8 @@ export const GameGridCanvas = forwardRef<GameGridCanvasHandle, GameGridCanvasPro
       selectionContainers.clear()
       stopCellAnimations()
       lockedShine.clearCells()
+      // Reparent surviving clue layers to the rebuilt board, retaining custom artwork.
+      for (const layer of cornerLayers.values()) layer.removeFromParent()
       for (const child of board.removeChildren()) {
         child.destroy({ children: true })
       }
@@ -490,7 +496,7 @@ export const GameGridCanvas = forwardRef<GameGridCanvasHandle, GameGridCanvasPro
           shakeLayer.addChild(cellGraphic);
           let selectionBorder: Graphics | undefined
           let selectionFace: Graphics | undefined
-          let markerGraphic: Graphics | undefined
+          let updateCornerColor: ((color: number) => void) | undefined
           let lastSelectionBorderSize = -1
           const updateSelectionAppearance = () => {
             const progress = selected || returningToBoard ? getCellSelectionProgress(cellContainer.scale.x, selected) : 0
@@ -506,7 +512,7 @@ export const GameGridCanvas = forwardRef<GameGridCanvasHandle, GameGridCanvasPro
             }
             if (selectionFace) selectionFace.alpha = progress
             if (selectionBorder) selectionBorder.alpha = getSelectionBorderAlpha(progress)
-            if (markerGraphic) markerGraphic.tint = mixSelectionColor(OUTLINE_COLOR, CELL_COLOR, progress)
+            updateCornerColor?.(mixSelectionColor(OUTLINE_COLOR, CELL_COLOR, progress))
           }
           if (selected || returningToBoard) {
             selectionFace = new Graphics()
@@ -529,15 +535,21 @@ export const GameGridCanvas = forwardRef<GameGridCanvasHandle, GameGridCanvasPro
             shakeLayer.addChild(label)
           }
 
-            if (cell && current.showCornerMarkers !== false) {
-              const markerSize = cellWidth * 0.45
-              const offsetX = cellWidth * 0.12
-              const offsetY = cellHeight * 0.12
-            const style = { color: 0xffffff, size: markerSize, paddingX: offsetX, paddingY: offsetY, radius: getGridCornerSquircleRadius(markerSize) }
-            const position = getCornerMarkerPosition(CELL_CORNERS.indexOf(cell.corner), cellWidth, cellHeight, style)
-            markerGraphic = new Graphics()
-            drawCornerMarker(markerGraphic, position.x, position.y, style)
-            shakeLayer.addChild(markerGraphic)
+          if (cell && current.showCornerMarkers !== false) {
+            const layer = cornerLayers.get(key) ?? new CornerLayer()
+            cornerLayers.set(key, layer)
+            shakeLayer.addChild(layer)
+            let lastColor: number | undefined
+            updateCornerColor = (color) => {
+              if (color === lastColor) return
+              lastColor = color
+              layer.drawSingle(cornerRenderer.current, {
+                column: x, row: y, corner: cell.corner, pieceKind: piece?.kind,
+                bounds: { x: 0, y: 0, width: cellWidth, height: cellHeight },
+                size: cellWidth * 0.45, paddingX: cellWidth * 0.12, paddingY: cellHeight * 0.12,
+                color, alpha: 1,
+              })
+            }
           }
           updateSelectionAppearance()
 
@@ -568,6 +580,11 @@ export const GameGridCanvas = forwardRef<GameGridCanvasHandle, GameGridCanvasPro
             })
           }
         }
+      }
+      for (const [key, layer] of cornerLayers) {
+        if (layer.parent) continue
+        layer.destroy({ children: true })
+        cornerLayers.delete(key)
       }
       previousLockedCellKeysRef.current = nextLockedCellKeys
       previousSelectedKeysRef.current = nextSelectedKeys
@@ -893,7 +910,7 @@ export const GameGridCanvas = forwardRef<GameGridCanvasHandle, GameGridCanvasPro
       window.removeEventListener('resize', alignCanvas)
       host?.destroy()
     }
-  }, [props.config.columns, props.config.rows, props.config.navigationEnabled, expanded, longPressEnabled])
+  }, [props.config.columns, props.config.rows, props.config.navigationEnabled, expanded, longPressEnabled, cornerRenderer])
 
   return <div className={expanded ? 'relative size-full' : 'relative size-full overflow-hidden'} ref={boardBoundsRef}>
     <div className={`${props.interactive === false ? 'pointer-events-none' : 'touch-none'} absolute ${expanded ? 'game-grid-expanded-viewport h-[var(--app-height)] w-screen' : 'inset-0 overflow-hidden'}`} data-edge-fade={props.edgeFadeEnabled !== false ? 'true' : undefined} ref={containerRef}>

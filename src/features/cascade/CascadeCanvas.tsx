@@ -6,14 +6,17 @@ import { PixiCanvasHost } from '@/rendering/pixi/PixiCanvasHost'
 import { CanvasStartupError } from '@/rendering/pixi/CanvasStartupError'
 import { GAME_COLORS, LOCKED_CELL_COLORS } from '@/rendering/colors'
 import { attachGridInput } from '@/rendering/grid/gridInput'
-import { drawCellBody, drawCornerMarker, getCornerMarkerPosition } from '@/rendering/grid/drawMarkedCell'
-import { getGridCornerSquircleRadius, getGridSquircleRadius } from '@/rendering/grid/gridSquircle'
+import { drawCellBody } from '@/rendering/grid/drawCellBody'
+import { CornerLayer, type CornerRenderer } from '@/rendering/grid/cornerRenderer'
+import { useCornerRenderer } from '@/rendering/grid/useCornerRenderer'
+import { getGridSquircleRadius } from '@/rendering/grid/gridSquircle'
+import { CELL_CORNERS } from '@/game/gameConfig'
 import { gsap } from 'gsap'
 import { ShockwaveFilter } from 'pixi-filters'
 import { CASCADE_LOCK_EFFECTS } from './cascadeEffects'
 import { getCascadeKeyboardFocus, type CascadeFocusPosition } from './cascadeKeyboardFocus'
 import { saveCascadeGameState, type CascadeGameSaveState } from '@/lib/db'
-import { advanceCascadeGame, createCascadeGame, dropCascadePiece, getCascadeLandingRow, isValidCascadeLockSelection, moveCascadePiece, resolveCascadeLockedRows, type CascadeCorner, type CascadeCornerSpawnMode, type CascadeGameState, type CascadeGridSize } from './cascadeGame'
+import { advanceCascadeGame, createCascadeGame, dropCascadePiece, getCascadeLandingRow, isValidCascadeLockSelection, moveCascadePiece, resolveCascadeLockedRows, type CascadeCorner, type CascadeCornerSpawnMode, type CascadeGameState, type CascadeGridSize, type CascadePiece } from './cascadeGame'
 
 const CELL_FILL_COLOR = GAME_COLORS.cellFill
 const CELL_BORDER_COLOR = GAME_COLORS.cellBorder
@@ -60,7 +63,7 @@ interface RenderedPiece {
   column: number
   corner: CascadeCorner
   graphic: Graphics
-  cornerGraphic: Graphics
+  cornerLayer: CornerLayer
   isSelected: boolean
   lockedColor: number | undefined
   row: number
@@ -72,22 +75,22 @@ function invertColor(color: number): number {
   return color ^ 0xffffff
 }
 
-function drawMarkedCell(graphics: Graphics, cornerGraphic: Graphics, corner: CascadeCorner, cellSize: number, borderWidth: number, isSelected: boolean, lockedColor: number | undefined) {
+function drawCascadePiece(rendered: RenderedPiece, piece: CascadePiece, renderer: CornerRenderer, cellSize: number, borderWidth: number, isSelected: boolean, lockedColor: number | undefined) {
   const pieceColor = isSelected ? invertColor(CORNER_MARKER_COLOR) : CORNER_MARKER_COLOR
   const detailColor = isSelected ? invertColor(CELL_FILL_COLOR) : CELL_FILL_COLOR
-  drawCellBody(graphics, 0, 0, cellSize, cellSize, {
+  drawCellBody(rendered.graphic, 0, 0, cellSize, cellSize, {
     fillColor: lockedColor ?? pieceColor,
     borderColor: lockedColor !== undefined ? CELL_BORDER_COLOR : pieceColor,
     borderSize: lockedColor !== undefined ? borderWidth * 1.5 : 0,
     borderRadius: getGridSquircleRadius(cellSize),
     outline: lockedColor === undefined ? { color: detailColor, width: borderWidth, inset: borderWidth * 1.5 } : undefined,
   })
-  const markerStyle = {
+  rendered.cornerLayer.drawSingle(renderer, {
+    column: piece.column, row: piece.row, corner: CELL_CORNERS[piece.corner],
+    bounds: { x: 0, y: 0, width: cellSize, height: cellSize },
     color: lockedColor !== undefined ? CORNER_MARKER_COLOR : detailColor,
-    size: cellSize / 2, paddingX: cellSize * 0.16, paddingY: cellSize * 0.16, radius: getGridCornerSquircleRadius(cellSize / 2),
-  }
-  const position = getCornerMarkerPosition(corner, cellSize, cellSize, markerStyle)
-  drawCornerMarker(cornerGraphic, position.x, position.y, markerStyle)
+    alpha: 1, size: cellSize / 2, paddingX: cellSize * 0.16, paddingY: cellSize * 0.16,
+  })
 }
 
 export const CascadeCanvas = forwardRef<CascadeCanvasHandle, CascadeCanvasProps>(function CascadeCanvas(props, ref) {
@@ -97,6 +100,8 @@ export const CascadeCanvas = forwardRef<CascadeCanvasHandle, CascadeCanvasProps>
   const pauseRef = useRef<(() => void) | null>(null)
   const resumeRef = useRef<(() => void) | null>(null)
   const saveRef = useRef<(() => Promise<void>) | null>(null)
+  const redrawRef = useRef<(() => void) | null>(null)
+  const cornerRenderer = useCornerRenderer(redrawRef)
 
   useImperativeHandle(ref, () => ({
     exportDebugState: () => {
@@ -272,7 +277,7 @@ export const CascadeCanvas = forwardRef<CascadeCanvasHandle, CascadeCanvasProps>
       if (isLocked) {
         lockedShine.setCell(renderedPiece.graphic, cellSize, cellSize, borderWidth * 1.5)
         // The corner remains legible above the light, just as in Classic.
-        renderedPiece.graphic.addChild(renderedPiece.cornerGraphic)
+        renderedPiece.graphic.addChild(renderedPiece.cornerLayer)
       } else {
         lockedShine.removeCell(renderedPiece.graphic)
       }
@@ -283,7 +288,7 @@ export const CascadeCanvas = forwardRef<CascadeCanvasHandle, CascadeCanvasProps>
       lockedShine.render(performance.now(), offsetX, offsetY)
     }
 
-    function syncPieces(animate: boolean) {
+    function syncPieces(animate: boolean, appearanceChanged = false) {
       const { borderWidth, cellSize, offsetX, offsetY } = getBoardMetrics()
       const pieces = gameState.activePiece ? [...gameState.settledPieces, gameState.activePiece] : gameState.settledPieces
 
@@ -309,8 +314,7 @@ export const CascadeCanvas = forwardRef<CascadeCanvasHandle, CascadeCanvasProps>
         if (!renderedPiece) {
           const sprite = new Container()
           const graphic = new Graphics()
-          const cornerGraphic = new Graphics()
-          graphic.addChild(cornerGraphic)
+          const cornerLayer = graphic.addChild(new CornerLayer())
           const shakeLayer = new Container()
           shakeLayer.addChild(graphic)
           sprite.addChild(shakeLayer)
@@ -320,7 +324,7 @@ export const CascadeCanvas = forwardRef<CascadeCanvasHandle, CascadeCanvasProps>
             column: piece.column,
             corner: piece.corner,
             graphic,
-            cornerGraphic,
+            cornerLayer,
             isSelected,
             lockedColor,
             row: piece.row,
@@ -334,10 +338,9 @@ export const CascadeCanvas = forwardRef<CascadeCanvasHandle, CascadeCanvasProps>
 
         const needsRedraw = isNewPiece || renderedPiece.cellSize !== cellSize || renderedPiece.corner !== piece.corner || renderedPiece.isSelected !== isSelected || renderedPiece.lockedColor !== lockedColor
         const needsMovement = renderedPiece.column !== piece.column || renderedPiece.row !== piece.row
-        if (needsRedraw) {
+        if (needsRedraw || needsMovement || appearanceChanged) {
           renderedPiece.graphic.clear()
-          renderedPiece.cornerGraphic.clear()
-          drawMarkedCell(renderedPiece.graphic, renderedPiece.cornerGraphic, piece.corner, cellSize, borderWidth, isSelected, lockedColor)
+          drawCascadePiece(renderedPiece, piece, cornerRenderer.current, cellSize, borderWidth, isSelected, lockedColor)
           renderedPiece.graphic.pivot.set(cellSize / 2, cellSize / 2)
           configureLockedShine(renderedPiece, cellSize, borderWidth, lockedColor !== undefined)
         }
@@ -770,6 +773,7 @@ export const CascadeCanvas = forwardRef<CascadeCanvasHandle, CascadeCanvasProps>
           surface.layers.pieces.addChild(piecesLayer)
           surface.layers.overlay.addChild(keyboardFocusGraphic)
           app.stage.addChild(surface.root)
+          redrawRef.current = () => syncPieces(true, true)
           app.canvas.tabIndex = 0
           app.canvas.setAttribute('aria-label', 'Cascade board. Hold Shift and use arrow keys to focus unlocked pieces. Press Space while holding Shift to select. Release Shift to move and drop the falling piece.')
           app.ticker.add(update)
@@ -799,6 +803,7 @@ export const CascadeCanvas = forwardRef<CascadeCanvasHandle, CascadeCanvasProps>
 
     function destroy() {
       disposed = true
+      redrawRef.current = null
       exportDebugStateRef.current = null
       pauseRef.current = null
       resumeRef.current = null
@@ -832,7 +837,7 @@ export const CascadeCanvas = forwardRef<CascadeCanvasHandle, CascadeCanvasProps>
 
     void start()
     return () => host?.destroy()
-  }, [props.cornerDifficulty, props.cornerSpawnMode, props.getFallIntervalMs, props.gridSize.columns, props.gridSize.rows, props.maxConsecutiveSameCorner, props.scorePointsPerLine, props.scorePointsPerLockedShape])
+  }, [props.cornerDifficulty, props.cornerSpawnMode, props.getFallIntervalMs, props.gridSize.columns, props.gridSize.rows, props.maxConsecutiveSameCorner, props.scorePointsPerLine, props.scorePointsPerLockedShape, cornerRenderer])
 
   return <div className="size-full" ref={containerRef}>{startupFailed && <CanvasStartupError />}</div>
 })

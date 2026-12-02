@@ -3,8 +3,11 @@ import { Application, Container, Graphics, Text } from 'pixi.js'
 import { gsap } from 'gsap'
 import { ShockwaveFilter } from 'pixi-filters'
 import { GAME_COLORS, SELECTED_CELL_BACKGROUND_COLOR, SELECTED_CELL_BORDER_COLOR } from '@/rendering/colors'
-import { drawCellBody, drawCornerMarker, getCornerMarkerPosition } from '@/rendering/grid/drawMarkedCell'
-import { getGridCornerSquircleRadius, getGridSquircleRadius } from '@/rendering/grid/gridSquircle'
+import { drawCellBody } from '@/rendering/grid/drawCellBody'
+import { CornerLayer } from '@/rendering/grid/cornerRenderer'
+import { useCornerRenderer } from '@/rendering/grid/useCornerRenderer'
+import { getGridSquircleRadius } from '@/rendering/grid/gridSquircle'
+import { CELL_CORNERS } from '@/game/gameConfig'
 import { GridSurface } from '@/rendering/grid/GridSurface'
 import { attachGridInput } from '@/rendering/grid/gridInput'
 import { PixiCanvasHost } from '@/rendering/pixi/PixiCanvasHost'
@@ -39,7 +42,7 @@ interface VsLocalCanvasProps {
   onAim: (column: number, row: number, corner: VsCorner) => void
 }
 
-function drawPlacement(graphics: Graphics, surface: GridSurface, column: number, row: number, corner: number, pending: boolean, lockedBy?: VsPlayerId, markerPosition?: VsCornerPosition | null, scale = 1, selectionProgress?: number) {
+function drawPlacement(graphics: Graphics, corners: CornerLayer, surface: GridSurface, column: number, row: number, corner: VsCorner, pending: boolean, lockedBy?: VsPlayerId, markerPosition?: VsCornerPosition | null, scale = 1, selectionProgress?: number) {
   const screenPosition = surface.cellToScreen(column, row)
   const { cellHeight, cellWidth } = surface.metrics
   const width = cellWidth * scale
@@ -58,19 +61,15 @@ function drawPlacement(graphics: Graphics, surface: GridSurface, column: number,
   if (selectionProgress !== undefined) {
     drawCellBorder(graphics, x, y, width, height, borderSize, borderRadius, SELECTED_CELL_BORDER_COLOR, getSelectionBorderAlpha(selectionProgress))
   }
-  const marker = {
+  corners.draw({
+    column, row, corner: CELL_CORNERS[corner], bounds: { x, y, width, height },
+    animatedPosition: markerPosition,
+    color: mixSelectionColor(GAME_COLORS.cornerMarker, GAME_COLORS.cellFill, selectionProgress ?? 0),
+    alpha: 1,
     size: width * 0.45,
     paddingX: Math.max(3, cellWidth * 0.12) * scale,
     paddingY: Math.max(3, cellHeight * 0.12) * scale,
-    radius: getGridCornerSquircleRadius(width * 0.45),
-  }
-  const topLeft = getCornerMarkerPosition(0, width, height, marker)
-  const bottomRight = getCornerMarkerPosition(2, width, height, marker)
-  const position = markerPosition ? {
-    x: topLeft.x + (bottomRight.x - topLeft.x) * markerPosition.x,
-    y: topLeft.y + (bottomRight.y - topLeft.y) * markerPosition.y,
-  } : getCornerMarkerPosition(corner, width, height, marker)
-  drawCornerMarker(graphics, x + position.x, y + position.y, { ...marker, color: mixSelectionColor(GAME_COLORS.cornerMarker, GAME_COLORS.cellFill, selectionProgress ?? 0) })
+  })
 }
 
 export function VsLocalCanvas(props: VsLocalCanvasProps) {
@@ -80,6 +79,7 @@ export function VsLocalCanvas(props: VsLocalCanvasProps) {
   const onCellTapRef = useRef(props.onCellTap)
   const onAimRef = useRef(props.onAim)
   const drawRef = useRef<(() => void) | null>(null)
+  const cornerRenderer = useCornerRenderer(drawRef)
 
   useEffect(() => {
     gameRef.current = props.game
@@ -101,7 +101,10 @@ export function VsLocalCanvas(props: VsLocalCanvasProps) {
 
     const app = new Application()
     const pieces = new Graphics()
+    const placedCorners = new CornerLayer()
+    const joins = new Graphics()
     const pendingLayer = new Graphics()
+    const pendingCorners = new CornerLayer()
     const checkerboard = new Graphics()
     const lockImpactLayer = new Container()
     const coordinateLabels: CoordinateLabel[] = []
@@ -124,9 +127,12 @@ export function VsLocalCanvas(props: VsLocalCanvasProps) {
 
     function drawPending() {
       pendingLayer.clear()
+      pendingCorners.begin(cornerRenderer.current)
       const pending = gameRef.current.pendingPlacement
-      if (!surface || !pending) return
-      drawPlacement(pendingLayer, surface, pending.column, pending.row, pending.corner, true, undefined, pendingTransition.getPosition())
+      if (surface && pending) {
+        drawPlacement(pendingLayer, pendingCorners, surface, pending.column, pending.row, pending.corner, true, undefined, pendingTransition.getPosition())
+      }
+      pendingCorners.end()
     }
 
     function drawCheckerboard() {
@@ -184,7 +190,7 @@ export function VsLocalCanvas(props: VsLocalCanvasProps) {
       app.stage.position.set(0, 0)
       for (const motion of impactMotions) gsap.killTweensOf(motion)
       impactMotions.clear()
-      for (const child of lockImpactLayer.removeChildren()) child.destroy()
+      for (const child of lockImpactLayer.removeChildren()) child.destroy({ children: true })
       for (const wave of lockWaves) {
         gsap.killTweensOf(wave)
         wave.destroy()
@@ -256,8 +262,12 @@ export function VsLocalCanvas(props: VsLocalCanvasProps) {
       for (const key of lockedCellKeys) {
         const placement = placements.get(key)
         if (!placement) continue
-        const impact = new Graphics()
-        drawPlacement(impact, surface, placement.column, placement.row, placement.corner, false, placement.lockedBy)
+        const impact = new Container()
+        const body = impact.addChild(new Graphics())
+        const corners = impact.addChild(new CornerLayer())
+        corners.begin(cornerRenderer.current)
+        drawPlacement(body, corners, surface, placement.column, placement.row, placement.corner, false, placement.lockedBy)
+        corners.end()
         lockImpactLayer.addChild(impact)
         const motion = { time: 0 }
         impactMotions.add(motion)
@@ -272,7 +282,7 @@ export function VsLocalCanvas(props: VsLocalCanvasProps) {
           },
           onComplete: () => {
             impactMotions.delete(motion)
-            impact.destroy()
+            impact.destroy({ children: true })
           },
         })
       }
@@ -287,6 +297,8 @@ export function VsLocalCanvas(props: VsLocalCanvasProps) {
         && game.placedCells.length === previousGame.placedCells.length + 1
       if (previousGame && game.history !== previousGame.history && !confirmedMove) clearLockEffects()
       pieces.clear()
+      joins.clear()
+      placedCorners.begin(cornerRenderer.current)
       const previewCells = getVsNextTurnPreviewCells(gameRef.current)
       for (const cell of previewCells) {
         const { x, y } = surface.cellToScreen(cell.column, cell.row)
@@ -310,11 +322,12 @@ export function VsLocalCanvas(props: VsLocalCanvasProps) {
           const { cellWidth, cellHeight } = surface.metrics
           pieces.roundRect(x, y, cellWidth, cellHeight, getGridSquircleRadius(cellWidth, cellHeight)).fill(GAME_COLORS.cellBorder)
         }
-        drawPlacement(pieces, surface, placement.column, placement.row, placement.corner, false, placement.lockedBy, undefined, scale, showingSelection ? getCellSelectionProgress(scale, selected) : undefined)
+        drawPlacement(pieces, placedCorners, surface, placement.column, placement.row, placement.corner, false, placement.lockedBy, undefined, scale, showingSelection ? getCellSelectionProgress(scale, selected) : undefined)
       }
+      placedCorners.end()
       // Draw joins after all bodies so neighbouring cell borders cannot cover them.
       for (const bridge of getVsLockedShapeBridges(gameRef.current.lockedShapes, surface.metrics, VS_CELL_BORDER_SIZE)) {
-        pieces.rect(bridge.x, bridge.y, bridge.width, bridge.height).fill(VS_PLAYERS[bridge.player].lockedColor)
+        joins.rect(bridge.x, bridge.y, bridge.width, bridge.height).fill(VS_PLAYERS[bridge.player].lockedColor)
       }
       const pending = gameRef.current.pendingPlacement
       pendingTransition.sync(pending)
@@ -348,7 +361,7 @@ export function VsLocalCanvas(props: VsLocalCanvasProps) {
         clearLockEffects()
         surface?.destroy()
         surface = undefined
-        for (const layer of [pieces, pendingLayer, checkerboard, lockImpactLayer]) {
+        for (const layer of [pieces, placedCorners, joins, pendingLayer, pendingCorners, checkerboard, lockImpactLayer]) {
           if (!layer.destroyed) layer.destroy({ children: true })
         }
       },
@@ -368,8 +381,7 @@ export function VsLocalCanvas(props: VsLocalCanvasProps) {
           gap: 0,
         })
         surface.layers.underPieces.addChild(checkerboard)
-        surface.layers.pieces.addChild(pieces)
-        surface.layers.pieces.addChild(pendingLayer)
+        surface.layers.pieces.addChild(pieces, placedCorners, joins, pendingLayer, pendingCorners)
         surface.layers.effects.addChild(lockImpactLayer)
         // One in-cell number per row and letter per column, reused on redraw.
         for (const kind of ['row', 'column'] as const) {
@@ -413,7 +425,7 @@ export function VsLocalCanvas(props: VsLocalCanvasProps) {
 
     void host.start()
     return () => host.destroy()
-  }, [])
+  }, [cornerRenderer])
 
   return <div className="size-full" ref={containerRef}>{startupFailed && <CanvasStartupError />}</div>
 }

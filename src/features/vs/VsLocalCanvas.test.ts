@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Graphics } from 'pixi.js'
-import { drawCellBody } from '@/rendering/grid/drawMarkedCell'
+import { drawCellBody } from '@/rendering/grid/drawCellBody'
 import { getGridSquircleRadius } from '@/rendering/grid/gridSquircle'
 import { drawVsCellOverlay, VS_CELL_BORDER_SIZE } from './drawVsCellOverlay'
 import { isVsCheckerboardCell } from './vsCheckerboard'

@@ -6,8 +6,11 @@ import { CanvasStartupError } from '@/rendering/pixi/CanvasStartupError'
 import { GAME_COLORS } from '@/rendering/colors'
 import { attachGridInput } from '@/rendering/grid/gridInput'
 import { createGridNavigation } from '@/rendering/grid/gridNavigation'
-import { drawCellBody, drawCornerMarker, getCornerMarkerPosition as getSharedMarkerPosition } from '@/rendering/grid/drawMarkedCell'
-import { getGridCornerSquircleRadius, getGridSquircleRadius } from '@/rendering/grid/gridSquircle'
+import { drawCellBody } from '@/rendering/grid/drawCellBody'
+import { cornerAnchor, CornerLayer, type CornerClue } from '@/rendering/grid/cornerRenderer'
+import { useCornerRenderer } from '@/rendering/grid/useCornerRenderer'
+import { getGridSquircleRadius } from '@/rendering/grid/gridSquircle'
+import { CELL_CORNERS } from '@/game/gameConfig'
 import type { SandboxWorldState } from '@/lib/db'
 import { SandboxCellSystem, type SandboxCornerMarker, updatePowerStateFromNeighbors } from './cellSystem'
 
@@ -94,6 +97,7 @@ export const SandboxCanvas = forwardRef<SandboxCanvasHandle, SandboxCanvasProps>
   const cancelMoveRef = useRef<(() => void) | null>(null)
   const setSelectModeRef = useRef<((enabled: boolean) => void) | null>(null)
   const redrawRef = useRef<(() => void) | null>(null)
+  const cornerRenderer = useCornerRenderer(redrawRef)
   deleteEnabledRef.current = props.deleteEnabled
   drawEnabledRef.current = props.drawEnabled
   selectEnabledRef.current = props.selectEnabled
@@ -132,6 +136,10 @@ export const SandboxCanvas = forwardRef<SandboxCanvasHandle, SandboxCanvasProps>
     const app = new Application()
     let host: PixiCanvasHost | undefined
     const grid = new Graphics()
+    const corners = new CornerLayer()
+    const selection = new Graphics()
+    const previewCorners = new CornerLayer()
+    const previewBorder = new Graphics()
     let surface: GridSurface | undefined
     let detachInput: (() => void) | undefined
     let initialized = false
@@ -154,15 +162,13 @@ export const SandboxCanvas = forwardRef<SandboxCanvasHandle, SandboxCanvasProps>
     let moveStartOffset = { column: 0, row: 0 }
     let pastedMarkers: SandboxCornerMarker[] | null = null
 
-    function getCornerMarkerPosition(corner: number, x: number, y: number, cellSize: number) {
-      const markerSize = cellSize / 2
-      const markerPadding = (cellSize - markerSize) / 4
-      const position = getSharedMarkerPosition(corner, cellSize, cellSize, { size: markerSize, paddingX: markerPadding, paddingY: markerPadding })
-      return {
-        markerSize,
-        x: x + position.x,
-        y: y + position.y,
-      }
+    function drawSandboxCorner(layer: CornerLayer, column: number, row: number, cellSize: number, corner: number, isOn: boolean, alpha: number, animatedPosition?: CornerClue['animatedPosition']) {
+      layer.draw({
+        column, row, corner: CELL_CORNERS[corner] ?? 'top-left', animatedPosition,
+        bounds: { x: column * cellSize + gridOffsetX, y: row * cellSize + gridOffsetY, width: cellSize, height: cellSize },
+        color: isOn ? CELL_FILL_COLOR : CORNER_MARKER_COLOR,
+        alpha, size: cellSize / 2, paddingX: cellSize / 8, paddingY: cellSize / 8,
+      })
     }
 
     function scheduleCornerAnimation() {
@@ -189,6 +195,10 @@ export const SandboxCanvas = forwardRef<SandboxCanvasHandle, SandboxCanvasProps>
       const lastRow = Math.ceil((app.renderer.height - gridOffsetY) / cellSize) + 1
 
       grid.clear()
+      corners.begin(cornerRenderer.current)
+      previewCorners.begin(cornerRenderer.current)
+      selection.clear()
+      previewBorder.clear()
       for (let row = firstRow; row <= lastRow; row += 1) {
         for (let column = firstColumn; column <= lastColumn; column += 1) {
           const x = column * cellSize + gridOffsetX
@@ -216,15 +226,15 @@ export const SandboxCanvas = forwardRef<SandboxCanvasHandle, SandboxCanvasProps>
             cornerTransitions.set(cellKey, { fromCorner: previousCorner, startedAt: now, toCorner: cornerMarker })
           }
           const transition = cornerTransitions.get(cellKey)
-          const transitionProgress = transition ? Math.min(1, (now - transition.startedAt) / CORNER_TRANSITION_DURATION_MS) : 1
-          const fromPosition = getCornerMarkerPosition(transition?.fromCorner ?? cornerMarker, x, y, cellSize)
-          const toPosition = getCornerMarkerPosition(cornerMarker, x, y, cellSize)
-          const markerX = fromPosition.x + (toPosition.x - fromPosition.x) * transitionProgress
-          const markerY = fromPosition.y + (toPosition.y - fromPosition.y) * transitionProgress
-
-          if (transition && transitionProgress === 1) cornerTransitions.delete(cellKey)
-
-          drawCornerMarker(grid, markerX, markerY, { color: isCornerOn ? CELL_FILL_COLOR : CORNER_MARKER_COLOR, size: toPosition.markerSize, paddingX: 0, paddingY: 0, radius: getGridCornerSquircleRadius(toPosition.markerSize) })
+          let animatedPosition
+          if (transition) {
+            const progress = Math.min(1, (now - transition.startedAt) / CORNER_TRANSITION_DURATION_MS)
+            const from = cornerAnchor(CELL_CORNERS[transition.fromCorner] ?? 'top-left')
+            const to = cornerAnchor(CELL_CORNERS[cornerMarker] ?? 'top-left')
+            animatedPosition = { x: from.x + (to.x - from.x) * progress, y: from.y + (to.y - from.y) * progress }
+            if (progress === 1) cornerTransitions.delete(cellKey)
+          }
+          drawSandboxCorner(corners, column, row, cellSize, cornerMarker, isCornerOn, 1, animatedPosition)
         }
       }
       lastCornerStates = currentCornerStates
@@ -234,6 +244,8 @@ export const SandboxCanvas = forwardRef<SandboxCanvasHandle, SandboxCanvasProps>
       }
       if (includeSelection) drawSelection(cellSize)
       if (includeSelection) drawMoveSilhouette(cellSize)
+      corners.end()
+      previewCorners.end()
       scheduleCornerAnimation()
     }
 
@@ -251,9 +263,9 @@ export const SandboxCanvas = forwardRef<SandboxCanvasHandle, SandboxCanvasProps>
       const handleSize = Math.max(8, cellSize * 0.22)
       const handleOffset = (cellSize - handleSize) / 2
 
-      grid.roundRect(x, y, width, height, getGridSquircleRadius(width, height)).fill({ color: 0x808080, alpha: 0.52 }).stroke({ color: 0xd6d6d6, width: Math.max(1, cellSize * 0.045) })
+      selection.roundRect(x, y, width, height, getGridSquircleRadius(width, height)).fill({ color: 0x808080, alpha: 0.52 }).stroke({ color: 0xd6d6d6, width: Math.max(1, cellSize * 0.045) })
       for (const bound of [upperSelectionBound, lowerSelectionBound]) {
-        grid
+        selection
           .roundRect(
             bound.column * cellSize + gridOffsetX + handleOffset,
             bound.row * cellSize + gridOffsetY + handleOffset,
@@ -278,7 +290,7 @@ export const SandboxCanvas = forwardRef<SandboxCanvasHandle, SandboxCanvasProps>
       const bottomRow = sourceBottomRow + moveOffset.row
       const x = leftColumn * cellSize + gridOffsetX
       const y = topRow * cellSize + gridOffsetY
-      grid
+      selection
         .roundRect(x, y, (rightColumn - leftColumn + 1) * cellSize, (bottomRow - topRow + 1) * cellSize, getGridSquircleRadius((rightColumn - leftColumn + 1) * cellSize, (bottomRow - topRow + 1) * cellSize))
         .fill({ color: 0xb8b8b8, alpha: 0.28 })
 
@@ -291,17 +303,16 @@ export const SandboxCanvas = forwardRef<SandboxCanvasHandle, SandboxCanvasProps>
           const targetX = (column + moveOffset.column) * cellSize + gridOffsetX
           const targetY = (row + moveOffset.row) * cellSize + gridOffsetY
           const cellInset = state.isOn ? borderWidth * 1.5 : borderWidth / 2
-          const cellGraphic = grid
+          const cellGraphic = selection
             .roundRect(targetX + cellInset, targetY + cellInset, cellSize - cellInset * 2, cellSize - cellInset * 2, getGridSquircleRadius(cellSize - cellInset * 2))
             .fill({ color: state.isOn ? CORNER_MARKER_COLOR : CELL_FILL_COLOR, alpha: 0.72 })
           if (!state.isOn) cellGraphic.stroke({ color: CELL_BORDER_COLOR, width: borderWidth, alpha: 0.72 })
 
-          const markerPosition = getCornerMarkerPosition(state.corner, targetX, targetY, cellSize)
-          drawCornerMarker(grid, markerPosition.x, markerPosition.y, { color: state.isOn ? CELL_FILL_COLOR : CORNER_MARKER_COLOR, alpha: 0.72, size: markerPosition.markerSize, paddingX: 0, paddingY: 0, radius: getGridCornerSquircleRadius(markerPosition.markerSize) })
+          drawSandboxCorner(previewCorners, column + moveOffset.column, row + moveOffset.row, cellSize, state.corner, state.isOn ?? false, 0.72)
         }
       }
 
-      grid
+      previewBorder
         .roundRect(x, y, (rightColumn - leftColumn + 1) * cellSize, (bottomRow - topRow + 1) * cellSize, getGridSquircleRadius((rightColumn - leftColumn + 1) * cellSize, (bottomRow - topRow + 1) * cellSize))
         .stroke({ color: 0xe6e6e6, width: Math.max(1, cellSize * 0.05) })
     }
@@ -583,7 +594,7 @@ export const SandboxCanvas = forwardRef<SandboxCanvasHandle, SandboxCanvasProps>
             width: app.screen.width, height: app.screen.height, cellSize: BASE_CELL_SIZE,
             fit: 'manual', zoom, offsetX: gridOffsetX, offsetY: gridOffsetY,
           }, { cellColor: CELL_FILL_COLOR, borderColor: CELL_BORDER_COLOR, backgroundColor: CELL_BORDER_COLOR, borderSize: 2, borderRadius: getGridSquircleRadius(BASE_CELL_SIZE), gap: 0 })
-          surface.layers.pieces.addChild(grid)
+          surface.layers.pieces.addChild(grid, corners, selection, previewCorners, previewBorder)
           app.stage.addChild(surface.root)
           redrawRef.current = drawGrid
           deleteSelectedCellsRef.current = deleteSelectedCells
@@ -656,12 +667,14 @@ export const SandboxCanvas = forwardRef<SandboxCanvasHandle, SandboxCanvasProps>
       detachInput?.()
       navigation?.reset()
       surface?.destroy()
-      if (!grid.destroyed) grid.destroy()
+      for (const layer of [grid, corners, selection, previewCorners, previewBorder]) {
+        if (!layer.destroyed) layer.destroy({ children: true })
+      }
     }
 
     void startCanvas()
     return () => host?.destroy()
-  }, [])
+  }, [cornerRenderer])
 
   return <div className="size-full" ref={canvasContainerRef}>{startupFailed && <CanvasStartupError />}</div>
 })
